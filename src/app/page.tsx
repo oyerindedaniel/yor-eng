@@ -4,7 +4,7 @@ import { ChangeEvent, DragEvent, useRef, useState } from "react";
 import { ArrowRight, Check, Clipboard, FileAudio2, LoaderCircle, Upload, X } from "lucide-react";
 
 type Result = { translation: string; originalName: string };
-const MAX_BYTES = 4 * 1024 * 1024;
+const MAX_BYTES = 20_000_000;
 const ACCEPTED = ".mp3,.wav,.m4a,.mp4,.webm,.ogg,.flac,.mpeg,.mpga";
 const ALLOWED_EXTENSIONS = new Set([".mp3", ".wav", ".m4a", ".mp4", ".webm", ".ogg", ".flac", ".mpeg", ".mpga"]);
 const formatBytes = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -32,7 +32,7 @@ export default function Home() {
       setError("This file is empty. Choose an audio recording and try again.");
     } else if (next.size > MAX_BYTES) {
       setFile(null);
-      setError("This file is over 4 MB. Choose a smaller audio file and try again.");
+      setError("This file is over 20 MB. Choose a smaller audio file and try again.");
     } else {
       setFile(next);
     }
@@ -87,7 +87,7 @@ export default function Home() {
 
   return (
     <main className="app-shell">
-      <header className="topbar"><a className="brand" href="#top">ohùn<span>.</span></a><span className="topbar-language">YORUBA <b>→</b> ENGLISH</span></header>
+      <header className="topbar"><a className="brand" href="#top">yor-eng</a><span className="topbar-language">YORUBA <b>→</b> ENGLISH</span></header>
 
       <section className="translator" id="top">
         <div className="intro"><p className="eyebrow">YORUBA AUDIO TRANSLATOR</p><h1>Yoruba, in English.</h1><p className="intro-copy">Upload a recording. Get the English translation.</p></div>
@@ -99,7 +99,7 @@ export default function Home() {
               <span className="upload-icon"><Upload size={28} strokeWidth={2.2}/></span><span className="upload-title">CHOOSE AUDIO FILE</span><span className="upload-or">or drop it here</span><span className="upload-formats">MP3 · WAV · M4A · MP4 · WEBM · OGG · FLAC</span>
             </button>}
           </div>
-          <div className="upload-meta"><span>Up to 4 MB</span><span>Yoruba audio → English text</span></div>
+          <div className="upload-meta"><span>Up to 20 MB</span><span>Yoruba audio → English text</span></div>
           {error && <div className="error-message" role="alert">{error}</div>}
           <button className="primary-button" disabled={!file || busy} onClick={translate}>{busy ? <><LoaderCircle className="spin" size={18}/> TRANSLATING AUDIO</> : <>TRANSLATE TO ENGLISH <ArrowRight size={18}/></>}</button>
           <p className="key-note">Audio is sent securely to OpenAI. Your API key stays on the server.</p>

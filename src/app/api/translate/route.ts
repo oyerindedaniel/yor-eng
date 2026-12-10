@@ -2,7 +2,7 @@ import OpenAI from "openai";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
-const MAX_FILE_SIZE = 4 * 1024 * 1024;
+const MAX_FILE_SIZE = 20_000_000;
 const ALLOWED_EXTENSIONS = new Set([".mp3", ".wav", ".m4a", ".mp4", ".webm", ".ogg", ".flac", ".mpeg", ".mpga"]);
 
 function errorResponse(error: string, status: number) {
@@ -18,13 +18,13 @@ export async function POST(request: Request) {
   try {
     form = await request.formData();
   } catch {
-    return errorResponse("We couldn’t read this upload. Choose an audio file under 4 MB and try again.", 400);
+    return errorResponse("We couldn’t read this upload. Choose an audio file under 20 MB and try again.", 400);
   }
 
   const audio = form.get("audio");
   if (!(audio instanceof File)) return errorResponse("Choose an audio file before translating.", 400);
   if (audio.size === 0) return errorResponse("This file is empty. Choose a recording that contains audio.", 400);
-  if (audio.size > MAX_FILE_SIZE) return errorResponse("This file is over 4 MB. Choose a smaller audio file and try again.", 413);
+  if (audio.size > MAX_FILE_SIZE) return errorResponse("This file is over 20 MB. Choose a smaller audio file and try again.", 413);
 
   const extension = audio.name.slice(audio.name.lastIndexOf(".")).toLowerCase();
   if (!ALLOWED_EXTENSIONS.has(extension)) {
