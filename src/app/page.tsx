@@ -73,7 +73,7 @@ export default function Home() {
   const [result, setResult] = useState<Result | null>(null);
   const [copied, setCopied] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [provider, setProvider] = useState<Provider>("openai");
+  const [provider, setProvider] = useState<Provider>("naija");
 
   function pick(next?: File) {
     if (!next) return;
