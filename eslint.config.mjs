@@ -1,9 +1,12 @@
-const { dirname } = require("path");
-const { fileURLToPath } = require("url");
-const rootDir = dirname(fileURLToPath(import.meta.url));
+import { FlatCompat } from "@eslint/eslintrc";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 
-module.exports = [
-  ...require("eslint-config-next/core-web-vitals"),
-  ...require("eslint-config-next/typescript"),
-  { ignores: [".next/**", "node_modules/**"] },
+const compat = new FlatCompat({ baseDirectory: dirname(fileURLToPath(import.meta.url)) });
+
+const eslintConfig = [
+  ...compat.extends("next/core-web-vitals", "next/typescript"),
+  { ignores: [".next/**", "node_modules/**", "next-env.d.ts"] },
 ];
+
+export default eslintConfig;
