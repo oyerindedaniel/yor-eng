@@ -13,13 +13,12 @@ const ACCEPTED = ".mp3,.wav,.m4a,.mp4,.webm,.ogg,.flac,.mpeg,.mpga";
 const ALLOWED_EXTENSIONS = new Set([".mp3", ".wav", ".m4a", ".mp4", ".webm", ".ogg", ".flac", ".mpeg", ".mpga"]);
 const formatBytes = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
-async function splitIntoWavParts(file: File, maxPartBytes = MAX_PART_BYTES): Promise<File[]> {
+async function* splitIntoWavParts(file: File, maxPartBytes = MAX_PART_BYTES): AsyncGenerator<{ part: File; index: number; total: number }> {
   const context = new AudioContext({ sampleRate: WAV_SAMPLE_RATE });
   try {
     const audio = await context.decodeAudioData(await file.arrayBuffer());
     const samplesPerPart = Math.min(Math.floor((maxPartBytes - 44) / 2), WAV_SAMPLE_RATE * MAX_PART_SECONDS);
     const partCount = Math.ceil(audio.length / samplesPerPart);
-    const parts: File[] = [];
 
     for (let partIndex = 0; partIndex < partCount; partIndex += 1) {
       const start = partIndex * samplesPerPart;
@@ -53,9 +52,8 @@ async function splitIntoWavParts(file: File, maxPartBytes = MAX_PART_BYTES): Pro
         view.setInt16(44 + sampleIndex * 2, clipped < 0 ? clipped * 0x8000 : clipped * 0x7fff, true);
       }
 
-      parts.push(new File([buffer], `part-${partIndex + 1}.wav`, { type: "audio/wav" }));
+      yield { part: new File([buffer], `part-${partIndex + 1}.wav`, { type: "audio/wav" }), index: partIndex, total: partCount };
     }
-    return parts;
   } catch {
     throw new Error("This browser couldn’t split this audio format. Try converting it to MP3 or WAV and upload it again.");
   } finally {
@@ -69,6 +67,9 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
+  const [partialTranslation, setPartialTranslation] = useState("");
+  const [partialAttribution, setPartialAttribution] = useState("");
+  const [completedParts, setCompletedParts] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
   const [copied, setCopied] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -78,6 +79,9 @@ export default function Home() {
     if (!next) return;
     setResult(null);
     setError("");
+    setPartialTranslation("");
+    setPartialAttribution("");
+    setCompletedParts(0);
     setCopied(false);
     const extension = next.name.slice(next.name.lastIndexOf(".")).toLowerCase();
     if (!ALLOWED_EXTENSIONS.has(extension)) {
@@ -109,22 +113,27 @@ export default function Home() {
     if (!file || busy) return;
     setBusy(true);
     setError("");
+    setPartialTranslation("");
+    setPartialAttribution("");
+    setCompletedParts(0);
     try {
       setProgress("PREPARING AUDIO…");
-      const parts = await splitIntoWavParts(file, MAX_PART_BYTES);
       const translations: string[] = [];
       const attributions = new Set<string>();
 
-      for (let index = 0; index < parts.length; index += 1) {
-        setProgress(parts.length > 1 ? `TRANSLATING PART ${index + 1} OF ${parts.length}…` : "TRANSLATING AUDIO…");
+      for await (const { part, index, total } of splitIntoWavParts(file, MAX_PART_BYTES)) {
+        setProgress(total > 1 ? `TRANSLATING PART ${index + 1} OF ${total}…` : "TRANSLATING AUDIO…");
         const body = new FormData();
-        body.append("audio", parts[index]);
+        body.append("audio", part);
         body.append("provider", provider);
         const response = await fetch("/api/translate", { method: "POST", body });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Translation failed. Please try again.");
         translations.push(data.translation ?? "");
         if (typeof data.attribution === "string" && data.attribution.trim()) attributions.add(data.attribution.trim());
+        setPartialTranslation(translations.filter((text) => text.trim()).join("\n\n"));
+        setPartialAttribution([...attributions].join(" "));
+        setCompletedParts(index + 1);
       }
 
       const translation = translations.filter((text) => text.trim()).join("\n\n");
@@ -154,6 +163,9 @@ export default function Home() {
     setResult(null);
     setError("");
     setCopied(false);
+    setPartialTranslation("");
+    setPartialAttribution("");
+    setCompletedParts(0);
   }
 
   return (
@@ -180,6 +192,11 @@ export default function Home() {
           <div className="upload-meta"><span>Up to 20 MB</span><span>Audio is split into short parts before translation</span></div>
           {error && <div className="error-message" role="alert">{error}</div>}
           <button className="primary-button" disabled={!file || busy} onClick={translate}>{busy ? <><LoaderCircle className="spin" size={18}/> {progress}</> : <>TRANSLATE TO ENGLISH <ArrowRight size={18}/></>}</button>
+          {partialTranslation && <section className="partial-result" aria-label="Translation so far">
+            <div className="partial-result-heading"><p className="eyebrow">TRANSLATION SO FAR</p><span className="result-source" role="status" aria-live="polite">{completedParts} PART{completedParts === 1 ? "" : "S"} COMPLETE</span></div>
+            <p className="translation-text">{partialTranslation}</p>
+            {partialAttribution && <p className="result-source">{partialAttribution}</p>}
+          </section>}
         </> : <>
           {error && <div className="error-message" role="alert">{error}</div>}
           <section className="result-box" aria-live="polite"><div className="result-heading"><div><p className="eyebrow">ENGLISH TRANSLATION</p><span className="result-source">{result.originalName}</span></div><button className="copy-button" onClick={copy}>{copied ? <Check size={17}/> : <Clipboard size={17}/>} {copied ? "COPIED" : "COPY"}</button></div><p className="translation-text">{result.translation}</p>{result.attribution && <p className="result-source">{result.attribution}</p>}</section>
