@@ -1,6 +1,6 @@
 # yor-eng — Yoruba to English
 
-A focused Next.js app for turning Yoruba audio recordings into English text with OpenAI.
+A focused Next.js app for turning Yoruba audio recordings into English text with OpenAI. The production branch is `main`.
 
 ## Requirements
 
