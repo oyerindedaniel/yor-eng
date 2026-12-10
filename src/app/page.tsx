@@ -4,15 +4,68 @@ import { ChangeEvent, DragEvent, useRef, useState } from "react";
 import { ArrowRight, Check, Clipboard, FileAudio2, LoaderCircle, Upload, X } from "lucide-react";
 
 type Result = { translation: string; originalName: string };
-const MAX_BYTES = 20_000_000;
+const MAX_UPLOAD_BYTES = 20_000_000;
+const MAX_PART_BYTES = 3 * 1024 * 1024;
+const WAV_SAMPLE_RATE = 16_000;
 const ACCEPTED = ".mp3,.wav,.m4a,.mp4,.webm,.ogg,.flac,.mpeg,.mpga";
 const ALLOWED_EXTENSIONS = new Set([".mp3", ".wav", ".m4a", ".mp4", ".webm", ".ogg", ".flac", ".mpeg", ".mpga"]);
 const formatBytes = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+async function splitIntoWavParts(file: File): Promise<File[]> {
+  const context = new AudioContext({ sampleRate: WAV_SAMPLE_RATE });
+  try {
+    const audio = await context.decodeAudioData(await file.arrayBuffer());
+    const samplesPerPart = Math.floor((MAX_PART_BYTES - 44) / 2);
+    const partCount = Math.ceil(audio.length / samplesPerPart);
+    const parts: File[] = [];
+
+    for (let partIndex = 0; partIndex < partCount; partIndex += 1) {
+      const start = partIndex * samplesPerPart;
+      const sampleCount = Math.min(samplesPerPart, audio.length - start);
+      const pcmBytes = sampleCount * 2;
+      const buffer = new ArrayBuffer(44 + pcmBytes);
+      const view = new DataView(buffer);
+      const writeText = (offset: number, value: string) => {
+        for (let index = 0; index < value.length; index += 1) view.setUint8(offset + index, value.charCodeAt(index));
+      };
+
+      writeText(0, "RIFF");
+      view.setUint32(4, 36 + pcmBytes, true);
+      writeText(8, "WAVE");
+      writeText(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, WAV_SAMPLE_RATE, true);
+      view.setUint32(28, WAV_SAMPLE_RATE * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeText(36, "data");
+      view.setUint32(40, pcmBytes, true);
+
+      const channels = Array.from({ length: audio.numberOfChannels }, (_, channel) => audio.getChannelData(channel));
+      for (let sampleIndex = 0; sampleIndex < sampleCount; sampleIndex += 1) {
+        let sample = 0;
+        for (const channel of channels) sample += channel[start + sampleIndex] / channels.length;
+        const clipped = Math.max(-1, Math.min(1, sample));
+        view.setInt16(44 + sampleIndex * 2, clipped < 0 ? clipped * 0x8000 : clipped * 0x7fff, true);
+      }
+
+      parts.push(new File([buffer], `part-${partIndex + 1}.wav`, { type: "audio/wav" }));
+    }
+    return parts;
+  } catch {
+    throw new Error("This browser couldn’t split this audio format. Try converting it to MP3 or WAV and upload it again.");
+  } finally {
+    await context.close();
+  }
+}
 
 export default function Home() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const [copied, setCopied] = useState(false);
@@ -30,7 +83,7 @@ export default function Home() {
     } else if (next.size === 0) {
       setFile(null);
       setError("This file is empty. Choose an audio recording and try again.");
-    } else if (next.size > MAX_BYTES) {
+    } else if (next.size > MAX_UPLOAD_BYTES) {
       setFile(null);
       setError("This file is over 20 MB. Choose a smaller audio file and try again.");
     } else {
@@ -53,17 +106,29 @@ export default function Home() {
     if (!file || busy) return;
     setBusy(true);
     setError("");
-    const body = new FormData();
-    body.append("audio", file);
     try {
-      const response = await fetch("/api/translate", { method: "POST", body });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "Translation failed. Please try again.");
-      setResult({ translation: data.translation, originalName: file.name });
+      setProgress(file.size > MAX_PART_BYTES ? "PREPARING AUDIO…" : "TRANSLATING AUDIO…");
+      const parts = file.size <= MAX_PART_BYTES ? [file] : await splitIntoWavParts(file);
+      const translations: string[] = [];
+
+      for (let index = 0; index < parts.length; index += 1) {
+        setProgress(parts.length > 1 ? `TRANSLATING PART ${index + 1} OF ${parts.length}…` : "TRANSLATING AUDIO…");
+        const body = new FormData();
+        body.append("audio", parts[index]);
+        const response = await fetch("/api/translate", { method: "POST", body });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Translation failed. Please try again.");
+        translations.push(data.translation ?? "");
+      }
+
+      const translation = translations.filter((text) => text.trim()).join("\n\n");
+      if (!translation) throw new Error("No speech came through clearly. Try a louder or clearer Yoruba recording.");
+      setResult({ translation, originalName: file.name });
     } catch (cause) {
       setError(cause instanceof TypeError ? "Could not reach the server. Check your connection and try again." : cause instanceof Error ? cause.message : "Translation failed. Please try again.");
     } finally {
       setBusy(false);
+      setProgress("");
     }
   }
 
@@ -99,9 +164,9 @@ export default function Home() {
               <span className="upload-icon"><Upload size={28} strokeWidth={2.2}/></span><span className="upload-title">CHOOSE AUDIO FILE</span><span className="upload-or">or drop it here</span><span className="upload-formats">MP3 · WAV · M4A · MP4 · WEBM · OGG · FLAC</span>
             </button>}
           </div>
-          <div className="upload-meta"><span>Up to 20 MB</span><span>Yoruba audio → English text</span></div>
+          <div className="upload-meta"><span>Up to 20 MB</span><span>Large recordings upload in smaller parts</span></div>
           {error && <div className="error-message" role="alert">{error}</div>}
-          <button className="primary-button" disabled={!file || busy} onClick={translate}>{busy ? <><LoaderCircle className="spin" size={18}/> TRANSLATING AUDIO</> : <>TRANSLATE TO ENGLISH <ArrowRight size={18}/></>}</button>
+          <button className="primary-button" disabled={!file || busy} onClick={translate}>{busy ? <><LoaderCircle className="spin" size={18}/> {progress}</> : <>TRANSLATE TO ENGLISH <ArrowRight size={18}/></>}</button>
           <p className="key-note">Audio is sent securely to OpenAI. Your API key stays on the server.</p>
         </> : <>
           {error && <div className="error-message" role="alert">{error}</div>}

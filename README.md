@@ -22,7 +22,7 @@ npm run dev
 
 Visit [http://localhost:3000](http://localhost:3000).
 
-The API key is only used on the server. Never prefix it with `NEXT_PUBLIC_`. Audio is sent to OpenAI when you choose **Translate to English**. The app accepts MP3, WAV, M4A, MP4, WebM, OGG, and FLAC recordings up to 20 MB. Vercel’s 20 MiB request body beta must be enabled for uploads above its default limit: set `VERCEL_SUPPORT_LARGE_REQUEST_BODY=1` in the Vercel project and select Performance (4 GB) memory with Fluid Compute enabled.
+The API key is only used on the server. Never prefix it with `NEXT_PUBLIC_`. Audio is sent to OpenAI when you choose **Translate to English**. The app accepts MP3, WAV, M4A, MP4, WebM, OGG, and FLAC recordings up to 20 MB. Recordings larger than 3 MB are decoded and split in the browser into small mono WAV parts, then translated in order. This keeps each request under Vercel's default function body limit; sentence context can be reduced at part boundaries.
 
 English translation currently uses OpenAI's `whisper-1` audio translations endpoint. OpenAI has announced its shutdown for February 26, 2027, so the endpoint needs migration before then.
 
