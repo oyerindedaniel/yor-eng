@@ -4,14 +4,23 @@ import { NextResponse } from "next/server";
 export const runtime = "nodejs";
 const MAX_FILE_SIZE = 3 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = new Set([".mp3", ".wav", ".m4a", ".mp4", ".webm", ".ogg", ".flac", ".mpeg", ".mpga"]);
+const NAIJA_BASE_URL = "https://asr.naijallm.com/v1";
+
+type TranslationProvider = "openai" | "naija";
 
 function errorResponse(error: string, status: number) {
   return NextResponse.json({ error }, { status });
 }
 
 export async function POST(request: Request) {
-  if (!process.env.OPENAI_API_KEY) {
-    return errorResponse("Translation isn’t configured yet. Add OPENAI_API_KEY to the deployment’s environment variables.", 503);
+  const provider = (process.env.TRANSLATION_PROVIDER || "openai").toLowerCase() as TranslationProvider;
+  if (provider !== "openai" && provider !== "naija") {
+    return errorResponse("TRANSLATION_PROVIDER must be set to openai or naija.", 503);
+  }
+  const apiKey = provider === "naija" ? process.env.NAIJA_ASR_KEY : process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    const variable = provider === "naija" ? "NAIJA_ASR_KEY" : "OPENAI_API_KEY";
+    return errorResponse(`Translation isn’t configured yet. Add ${variable} to the deployment’s environment variables.`, 503);
   }
 
   let form: FormData;
@@ -32,19 +41,43 @@ export async function POST(request: Request) {
   }
 
   try {
-    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-    const result = await openai.audio.translations.create({
-      file: audio,
-      model: "whisper-1",
-      response_format: "json",
-    });
+    if (provider === "naija") {
+      const body = new FormData();
+      body.append("file", audio, audio.name);
+      body.append("language", "yo");
+      body.append("target", "en");
+      body.append("response_format", "json");
 
+      const response = await fetch(`${NAIJA_BASE_URL}/audio/translations`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body,
+        signal: AbortSignal.timeout(120_000),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const message = typeof data?.error?.message === "string" ? data.error.message : "Naija Speech API couldn’t translate this audio part.";
+        if (response.status === 401 || response.status === 403) return errorResponse("Naija Speech API rejected the key. Check NAIJA_ASR_KEY in the deployment settings.", 503);
+        if (response.status === 429) return errorResponse("Naija Speech API is rate limited. Wait a moment and try again.", 429);
+        if (response.status === 413) return errorResponse("This audio part is too long for Naija Speech API. Try a shorter recording.", 413);
+        console.error("Naija Speech API error:", response.status, message);
+        return errorResponse(message, response.status >= 500 ? 502 : response.status);
+      }
+      if (typeof data?.text !== "string") return errorResponse("Naija Speech API returned an unexpected response. Please try again.", 502);
+      return NextResponse.json({ translation: data.text, transcript: data.transcript, attribution: data.attribution });
+    }
+
+    const openai = new OpenAI({ apiKey });
+    const result = await openai.audio.translations.create({ file: audio, model: "whisper-1", response_format: "json" });
     return NextResponse.json({ translation: result.text });
   } catch (error) {
     console.error("Audio translation failed:", error);
+    if (error instanceof Error && error.name === "TimeoutError") {
+      return errorResponse("Translation took too long. Try again or use a shorter recording.", 504);
+    }
     if (error instanceof OpenAI.APIError) {
       if (error.status === 401 || error.status === 403) {
-        return errorResponse("OpenAI rejected the API key. Check the key configured for this deployment.", 503);
+        return errorResponse("OpenAI rejected the API key. Check OPENAI_API_KEY in the deployment settings.", 503);
       }
       if (error.status === 429) {
         const message = error.code === "insufficient_quota"

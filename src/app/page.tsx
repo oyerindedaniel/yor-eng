@@ -3,19 +3,20 @@
 import { ChangeEvent, DragEvent, useRef, useState } from "react";
 import { ArrowRight, Check, Clipboard, FileAudio2, LoaderCircle, Upload, X } from "lucide-react";
 
-type Result = { translation: string; originalName: string };
+type Result = { translation: string; originalName: string; attribution?: string };
 const MAX_UPLOAD_BYTES = 20_000_000;
 const MAX_PART_BYTES = 3 * 1024 * 1024;
+const MAX_PART_SECONDS = 55;
 const WAV_SAMPLE_RATE = 16_000;
 const ACCEPTED = ".mp3,.wav,.m4a,.mp4,.webm,.ogg,.flac,.mpeg,.mpga";
 const ALLOWED_EXTENSIONS = new Set([".mp3", ".wav", ".m4a", ".mp4", ".webm", ".ogg", ".flac", ".mpeg", ".mpga"]);
 const formatBytes = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
-async function splitIntoWavParts(file: File): Promise<File[]> {
+async function splitIntoWavParts(file: File, maxPartBytes = MAX_PART_BYTES): Promise<File[]> {
   const context = new AudioContext({ sampleRate: WAV_SAMPLE_RATE });
   try {
     const audio = await context.decodeAudioData(await file.arrayBuffer());
-    const samplesPerPart = Math.floor((MAX_PART_BYTES - 44) / 2);
+    const samplesPerPart = Math.min(Math.floor((maxPartBytes - 44) / 2), WAV_SAMPLE_RATE * MAX_PART_SECONDS);
     const partCount = Math.ceil(audio.length / samplesPerPart);
     const parts: File[] = [];
 
@@ -107,9 +108,10 @@ export default function Home() {
     setBusy(true);
     setError("");
     try {
-      setProgress(file.size > MAX_PART_BYTES ? "PREPARING AUDIO…" : "TRANSLATING AUDIO…");
-      const parts = file.size <= MAX_PART_BYTES ? [file] : await splitIntoWavParts(file);
+      setProgress("PREPARING AUDIO…");
+      const parts = await splitIntoWavParts(file, MAX_PART_BYTES);
       const translations: string[] = [];
+      const attributions = new Set<string>();
 
       for (let index = 0; index < parts.length; index += 1) {
         setProgress(parts.length > 1 ? `TRANSLATING PART ${index + 1} OF ${parts.length}…` : "TRANSLATING AUDIO…");
@@ -119,11 +121,12 @@ export default function Home() {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Translation failed. Please try again.");
         translations.push(data.translation ?? "");
+        if (typeof data.attribution === "string" && data.attribution.trim()) attributions.add(data.attribution.trim());
       }
 
       const translation = translations.filter((text) => text.trim()).join("\n\n");
       if (!translation) throw new Error("No speech came through clearly. Try a louder or clearer Yoruba recording.");
-      setResult({ translation, originalName: file.name });
+      setResult({ translation, originalName: file.name, attribution: [...attributions].join(" ") || undefined });
     } catch (cause) {
       setError(cause instanceof TypeError ? "Could not reach the server. Check your connection and try again." : cause instanceof Error ? cause.message : "Translation failed. Please try again.");
     } finally {
@@ -164,13 +167,13 @@ export default function Home() {
               <span className="upload-icon"><Upload size={28} strokeWidth={2.2}/></span><span className="upload-title">CHOOSE AUDIO FILE</span><span className="upload-or">or drop it here</span><span className="upload-formats">MP3 · WAV · M4A · MP4 · WEBM · OGG · FLAC</span>
             </button>}
           </div>
-          <div className="upload-meta"><span>Up to 20 MB</span><span>Large recordings upload in smaller parts</span></div>
+          <div className="upload-meta"><span>Up to 20 MB</span><span>Audio is split into short parts before translation</span></div>
           {error && <div className="error-message" role="alert">{error}</div>}
           <button className="primary-button" disabled={!file || busy} onClick={translate}>{busy ? <><LoaderCircle className="spin" size={18}/> {progress}</> : <>TRANSLATE TO ENGLISH <ArrowRight size={18}/></>}</button>
-          <p className="key-note">Audio is sent securely to OpenAI. Your API key stays on the server.</p>
+          <p className="key-note">Audio is sent securely to your selected translation provider. Your API key stays on the server.</p>
         </> : <>
           {error && <div className="error-message" role="alert">{error}</div>}
-          <section className="result-box" aria-live="polite"><div className="result-heading"><div><p className="eyebrow">ENGLISH TRANSLATION</p><span className="result-source">{result.originalName}</span></div><button className="copy-button" onClick={copy}>{copied ? <Check size={17}/> : <Clipboard size={17}/>} {copied ? "COPIED" : "COPY"}</button></div><p className="translation-text">{result.translation}</p></section>
+          <section className="result-box" aria-live="polite"><div className="result-heading"><div><p className="eyebrow">ENGLISH TRANSLATION</p><span className="result-source">{result.originalName}</span></div><button className="copy-button" onClick={copy}>{copied ? <Check size={17}/> : <Clipboard size={17}/>} {copied ? "COPIED" : "COPY"}</button></div><p className="translation-text">{result.translation}</p>{result.attribution && <p className="result-source">{result.attribution}</p>}</section>
           <button className="secondary-button" onClick={reset}>TRANSLATE ANOTHER RECORDING <ArrowRight size={17}/></button>
           <p className="key-note">Check names and phrases with a Yoruba speaker, especially in noisy recordings.</p>
         </>}
