@@ -4,6 +4,7 @@ import { ChangeEvent, DragEvent, useRef, useState } from "react";
 import { ArrowRight, Check, Clipboard, FileAudio2, LoaderCircle, Upload, X } from "lucide-react";
 
 type Result = { translation: string; originalName: string; attribution?: string };
+type Provider = "openai" | "naija";
 const MAX_UPLOAD_BYTES = 20_000_000;
 const MAX_PART_BYTES = 3 * 1024 * 1024;
 const MAX_PART_SECONDS = 55;
@@ -71,6 +72,7 @@ export default function Home() {
   const [result, setResult] = useState<Result | null>(null);
   const [copied, setCopied] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [provider, setProvider] = useState<Provider>("openai");
 
   function pick(next?: File) {
     if (!next) return;
@@ -117,6 +119,7 @@ export default function Home() {
         setProgress(parts.length > 1 ? `TRANSLATING PART ${index + 1} OF ${parts.length}…` : "TRANSLATING AUDIO…");
         const body = new FormData();
         body.append("audio", parts[index]);
+        body.append("provider", provider);
         const response = await fetch("/api/translate", { method: "POST", body });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Translation failed. Please try again.");
@@ -161,6 +164,13 @@ export default function Home() {
         <div className="intro"><p className="eyebrow">YORUBA AUDIO TRANSLATOR</p><h1>Yoruba, in English.</h1><p className="intro-copy">Upload a recording. Get the English translation.</p></div>
 
         {!result ? <>
+          <div className="provider-picker" role="group" aria-label="Translation provider">
+            <span className="eyebrow">TRANSLATE WITH</span>
+            <div className="provider-options">
+              <button type="button" className={provider === "openai" ? "provider-option is-selected" : "provider-option"} aria-pressed={provider === "openai"} disabled={busy} onClick={() => setProvider("openai")}>OpenAI</button>
+              <button type="button" className={provider === "naija" ? "provider-option is-selected" : "provider-option"} aria-pressed={provider === "naija"} disabled={busy} onClick={() => setProvider("naija")}>Naija Speech</button>
+            </div>
+          </div>
           <div className={`upload-box ${dragging ? "is-dragging" : ""} ${file ? "has-file" : ""}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true); }} onDragOver={(event) => event.preventDefault()} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }} onDrop={onDrop}>
             <input ref={inputRef} className="file-input" type="file" accept={ACCEPTED} onChange={onInput} aria-label="Choose Yoruba audio file" />
             {file ? <div className="selected-file"><span className="file-symbol"><FileAudio2 size={23}/></span><div className="file-copy"><strong>{file.name}</strong><span>{formatBytes(file.size)} · Ready to translate</span></div><button className="remove-file" onClick={reset} aria-label="Remove selected file"><X size={18}/></button></div> : <button type="button" className="upload-action" onClick={() => inputRef.current?.click()}>
@@ -170,7 +180,6 @@ export default function Home() {
           <div className="upload-meta"><span>Up to 20 MB</span><span>Audio is split into short parts before translation</span></div>
           {error && <div className="error-message" role="alert">{error}</div>}
           <button className="primary-button" disabled={!file || busy} onClick={translate}>{busy ? <><LoaderCircle className="spin" size={18}/> {progress}</> : <>TRANSLATE TO ENGLISH <ArrowRight size={18}/></>}</button>
-          <p className="key-note">Audio is sent securely to your selected translation provider. Your API key stays on the server.</p>
         </> : <>
           {error && <div className="error-message" role="alert">{error}</div>}
           <section className="result-box" aria-live="polite"><div className="result-heading"><div><p className="eyebrow">ENGLISH TRANSLATION</p><span className="result-source">{result.originalName}</span></div><button className="copy-button" onClick={copy}>{copied ? <Check size={17}/> : <Clipboard size={17}/>} {copied ? "COPIED" : "COPY"}</button></div><p className="translation-text">{result.translation}</p>{result.attribution && <p className="result-source">{result.attribution}</p>}</section>

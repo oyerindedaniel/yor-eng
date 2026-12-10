@@ -14,7 +14,7 @@ npm install
 Copy-Item .env.example .env.local
 ```
 
-Choose a provider in `.env.local` with `TRANSLATION_PROVIDER=openai` or `TRANSLATION_PROVIDER=naija`. Add its server-side key as `OPENAI_API_KEY` or `NAIJA_ASR_KEY`, then start the app:
+Add the server-side keys you plan to use as `OPENAI_API_KEY` and `NAIJA_ASR_KEY`, then start the app. Choose the provider with the toggle on the upload page:
 
 ```powershell
 npm run dev

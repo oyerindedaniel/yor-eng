@@ -13,21 +13,23 @@ function errorResponse(error: string, status: number) {
 }
 
 export async function POST(request: Request) {
-  const provider = (process.env.TRANSLATION_PROVIDER || "openai").toLowerCase() as TranslationProvider;
-  if (provider !== "openai" && provider !== "naija") {
-    return errorResponse("TRANSLATION_PROVIDER must be set to openai or naija.", 503);
-  }
-  const apiKey = provider === "naija" ? process.env.NAIJA_ASR_KEY : process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    const variable = provider === "naija" ? "NAIJA_ASR_KEY" : "OPENAI_API_KEY";
-    return errorResponse(`Translation isn’t configured yet. Add ${variable} to the deployment’s environment variables.`, 503);
-  }
-
   let form: FormData;
   try {
     form = await request.formData();
   } catch {
     return errorResponse("We couldn’t read this audio part. Please try the upload again.", 400);
+  }
+
+  const requestedProvider = form.get("provider");
+  const fallbackProvider = process.env.TRANSLATION_PROVIDER?.toLowerCase() === "naija" ? "naija" : "openai";
+  const provider = (typeof requestedProvider === "string" ? requestedProvider : fallbackProvider) as TranslationProvider;
+  if (provider !== "openai" && provider !== "naija") {
+    return errorResponse("Choose OpenAI or Naija Speech API as the translation provider.", 400);
+  }
+  const apiKey = provider === "naija" ? process.env.NAIJA_ASR_KEY : process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    const variable = provider === "naija" ? "NAIJA_ASR_KEY" : "OPENAI_API_KEY";
+    return errorResponse(`${provider === "naija" ? "Naija Speech API" : "OpenAI"} is not configured. Add ${variable} to the deployment’s environment variables.`, 503);
   }
 
   const audio = form.get("audio");
