@@ -1,6 +1,6 @@
 # Ohùn — Yoruba to English
 
-A small Next.js app for translating Yoruba audio recordings into English text with the OpenAI API.
+A focused Next.js app for turning Yoruba audio recordings into English text with OpenAI.
 
 ## Requirements
 
@@ -14,7 +14,7 @@ npm install
 Copy-Item .env.example .env.local
 ```
 
-Open `.env.local`, replace `your_openai_api_key_here` with your API key, then run:
+Put your API key in `.env.local`, then start the app:
 
 ```powershell
 npm run dev
@@ -22,7 +22,9 @@ npm run dev
 
 Visit [http://localhost:3000](http://localhost:3000).
 
-The API key is read only by the server and must never be prefixed with `NEXT_PUBLIC_`. Audio is sent to OpenAI when you press **Translate audio**. The API accepts MP3, WAV, M4A, MP4, WebM, OGG, and FLAC files up to 25 MB. English translation currently uses OpenAI's `whisper-1` audio translations endpoint; OpenAI has announced its shutdown for February 26, 2027, so the endpoint should be migrated before then.
+The API key is only used on the server. Never prefix it with `NEXT_PUBLIC_`. Audio is sent to OpenAI when you choose **Translate to English**. For reliable uploads on Vercel, this app accepts MP3, WAV, M4A, MP4, WebM, OGG, and FLAC recordings up to 4 MB.
+
+English translation currently uses OpenAI's `whisper-1` audio translations endpoint. OpenAI has announced its shutdown for February 26, 2027, so the endpoint needs migration before then.
 
 ## Scripts
 
